@@ -8,7 +8,8 @@ from zoneinfo import ZoneInfo
 ROOT=Path(__file__).resolve().parent
 TZ=ZoneInfo('Asia/Shanghai')
 UTC=timezone.utc
-PERIODS=('1H','2H','4H','D','W','M')
+PERIODS=('1H','2H','4H','D','W','M','Y')
+HISTORY_START_YEAR=2014
 BASE='https://mesonet.agron.iastate.edu/cgi-bin/request/asos.py'
 
 def local(s):
@@ -70,12 +71,14 @@ def download(start,end,station,refresh):
 
 def bucket(t,p):
     d=t.replace(hour=0,minute=0,second=0,microsecond=0)
+    if p=='Y': return d.replace(month=1,day=1)
     if p=='M': return d.replace(day=1)
     if p=='W': return d-timedelta(days=d.weekday())
     if p=='D': return d
     h=int(p[:-1]); return d+timedelta(hours=t.hour//h*h)
 
 def next_bucket(t,p):
+    if p=='Y': return t.replace(year=t.year+1)
     if p=='M': return t.replace(year=t.year+(t.month==12),month=t.month%12+1)
     return t+timedelta(hours={'W':168,'D':24,'1H':1,'2H':2,'4H':4}[p])
 
@@ -106,12 +109,16 @@ def build(obs,start,end,target,meta):
 
 def main():
     ap=argparse.ArgumentParser(description=__doc__)
-    ap.add_argument('--year',type=int,default=2026); ap.add_argument('--warmup-years',type=int,default=2)
+    ap.add_argument('--year',type=int,default=2026)
+    ap.add_argument('--warmup-years',type=int,help='Years before target to fetch (default: since 2014)')
     ap.add_argument('--end',help='Shanghai local exclusive end, e.g. 2026-12-01')
     ap.add_argument('--station',default='ZSSS'); ap.add_argument('--refresh',action='store_true')
     ap.add_argument('--csv',type=Path,help='Use downloaded IEM CSV or timestamp/temperature CSV instead of network')
     ap.add_argument('--csv-timezone',default='UTC',help='Timezone for naive CSV timestamps')
-    a=ap.parse_args(); start=datetime(a.year-a.warmup_years,1,1,tzinfo=TZ)
+    a=ap.parse_args()
+    if a.warmup_years is not None and a.warmup_years<0: ap.error('Warmup years must be non-negative')
+    start_year=min(HISTORY_START_YEAR,a.year) if a.warmup_years is None else a.year-a.warmup_years
+    start=datetime(start_year,1,1,tzinfo=TZ)
     now=datetime.now(TZ); end=min(datetime(a.year+1,1,1,tzinfo=TZ),now)
     if a.end: end=min(end,local(a.end))
     if end<=start: ap.error('End must follow start')

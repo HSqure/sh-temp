@@ -33,4 +33,13 @@ class Tests(unittest.TestCase):
         rows = [(start, 16), (local('2026-01-01T21:30'), 13)]
         candle, = aggregate(rows, '2H', start, end)
         self.assertEqual((candle['partial'], candle['coverage']), (True, 1))
+
+    def test_yearly_candles_respect_local_new_year_and_leap_year(self):
+        start = local('2024-01-01')
+        observations = [(start, 2), (local('2024-07-25'), 39), (local('2024-12-31T15:30Z'), 7),
+                        (local('2024-12-31T16:30Z'), 8)]
+        previous, active = aggregate(observations, 'Y', start, local('2025-02-01'))
+        self.assertEqual([previous[k] for k in ('open', 'high', 'low', 'close')], [2, 39, 2, 7])
+        self.assertEqual((previous['expectedHours'], previous['partial']), (366 * 24, False))
+        self.assertEqual((active['open'], active['partial']), (8, True))
 if __name__=='__main__': unittest.main()

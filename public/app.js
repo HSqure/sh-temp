@@ -5,8 +5,9 @@ const offset = 8 * 3600;
 const fmt = value => Number.isFinite(value) ? value.toFixed(1) : '—';
 const localTime = time => new Date((time + offset) * 1000).toISOString().slice(0, 16).replace('T', ' ');
 const coverageFormat = new Intl.NumberFormat('zh-CN', { style: 'percent', maximumFractionDigits: 1 });
-const names = { '1H': '1小时', '2H': '2小时', '4H': '4小时', D: '日线', W: '周线', M: '月线' };
-const recent = { '1H': 168, '2H': 168, '4H': 180, D: 90, W: 52, M: 12 };
+const names = { '1H': '1小时', '2H': '2小时', '4H': '4小时', D: '日线', W: '周线', M: '月线', Y: '年线' };
+const recent = { '1H': 168, '2H': 168, '4H': 180, D: 90, W: 52, M: 12, Y: 5 };
+const dateLength = { D: 10, W: 10, M: 7, Y: 4 };
 const maColors = { 5: '--gold', 10: '--purple', 20: '--blue', 60: '--orange' };
 const maPeriods = [5, 10, 20, 60];
 const bollLines = ['upper', 'mid', 'lower'];
@@ -105,6 +106,7 @@ function makeChart() {
     }
     applyChartTheme();
     chart.subscribeCrosshairMove(parameter => legend(lookup.get(parameter.time) ?? lastSelected));
+    chart.timeScale().subscribeVisibleLogicalRangeChange(updateViewportExtrema);
 }
 
 function rolling(rows, n) {
@@ -149,7 +151,7 @@ function legend(row) {
     const values = stats.get(row.time) ?? {};
     const field = (label, value, className = '') =>
         '<span class="' + className + '">' + label + ' <b>' + fmt(value) + '</b></span>';
-    const label = localTime(row.time).slice(0, period.endsWith('H') ? 16 : period === 'M' ? 7 : 10);
+    const label = localTime(row.time).slice(0, dateLength[period] ?? 16);
     const date = '<span>' + label + (row.partial ? ' · 周期未覆盖完整' : '') + '</span>';
     const detail = row.n
         ? field('开', row.open) + field('高', row.high) + field('低', row.low) + field('收', row.close)
@@ -172,6 +174,25 @@ function inYear(row, start) {
     return row.time >= start || (period === 'W' && row.time + 604800 > start);
 }
 
+function updateViewportExtrema(logical) {
+    let high = -Infinity;
+    let low = Infinity;
+    if (logical) {
+        // Include the edge candles whose slots overlap the viewport.
+        const first = Math.max(0, Math.ceil(logical.from - .5));
+        const last = Math.min(shown.length - 1, Math.floor(logical.to + .5));
+        for (let index = first; index <= last; index++) {
+            const row = shown[index];
+            if (!row.n) continue;
+            high = Math.max(high, row.high);
+            low = Math.min(low, row.low);
+        }
+    }
+    const label = Number.isFinite(high) ? fmt(high) + '° / ' + fmt(low) + '°' : '—';
+    const display = $('viewport-extrema');
+    if (display.textContent !== label) display.textContent = label;
+}
+
 function loadSeries(reset = true) {
     const rows = data.periods[period];
     const year = data.meta.targetYear;
@@ -183,8 +204,10 @@ function loadSeries(reset = true) {
 
     const n = Math.round(clampedInput('bn', 20, 2, 120));
     const sigma = clampedInput('sigma', 2, .5, 5);
-    const averages = Object.fromEntries(maPeriods.map(key => [key, rolling(rows, key)]));
-    const boll = rolling(rows, n);
+    const warmupStart = Math.max(0, rows.indexOf(shown[0]) - Math.max(60, n) + 1);
+    const history = warmupStart ? rows.slice(warmupStart) : rows;
+    const averages = Object.fromEntries(maPeriods.map(key => [key, rolling(history, key)]));
+    const boll = rolling(history, n);
     for (const row of shown) {
         const z = boll.get(row.time);
         const values = Object.fromEntries(maPeriods.map(key => [key, averages[key].get(row.time)?.mean]));
@@ -223,6 +246,7 @@ function loadSeries(reset = true) {
         + missing + ' 根缺测 · ' + low + ' 根已结束周期的小时覆盖率低于 90%'
         + (period === 'W' ? ' · 年首跨年周从上年周一开始' : '');
     if (reset) setRange(range);
+    updateViewportExtrema(chart.timeScale().getVisibleLogicalRange());
 }
 
 function setActive(button, active) {
@@ -240,7 +264,7 @@ function setRange(value) {
             $('warmup').checked = true;
             loadSeries(false);
         }
-        scale.fitContent();
+        scale.setVisibleLogicalRange({ from: -.8, to: shown.length + 1.2 });
         return;
     }
     const start = yearStart(data.meta.targetYear);
@@ -282,16 +306,18 @@ async function init() {
         const end = yearStart(meta.targetYear + 1);
         const hourly = data.periods['1H'].filter(row => row.n && row.time >= start && row.time < end);
         if (!hourly.length) throw Error('目标年无有效观测');
-        $('source').textContent = meta.station + ' · ' + meta.source + ' · ' + meta.targetYear + ' 年度';
+        const years = [...new Set([meta.first.slice(0, 4), meta.last.slice(0, 4)])].join('–');
+        $('source').textContent = meta.station + ' · ' + meta.source + ' · ' + years + ' 实测';
         $('quote').textContent = fmt(hourly.at(-1).close) + '°C';
         $('last').textContent = '截至 ' + meta.last.slice(0, 16).replace('T', ' ');
         $('extrema').textContent = fmt(Math.max(...hourly.map(row => row.high))) + '° / '
             + fmt(Math.min(...hourly.map(row => row.low))) + '°';
         const count = hourly.reduce((sum, row) => sum + row.n, 0);
-        $('count').textContent = count.toLocaleString() + ' 次年内观测';
+        $('count').textContent = meta.targetYear + ' 年 · ' + count.toLocaleString() + ' 次观测';
 
         makeChart();
         for (const [key, name] of Object.entries(names)) {
+            if (!data.periods[key]) continue;
             const button = document.createElement('button');
             button.textContent = name;
             button.dataset.period = key;
@@ -299,6 +325,10 @@ async function init() {
             button.onclick = () => {
                 period = key;
                 document.querySelectorAll('[data-period]').forEach(item => setActive(item, item === button));
+                if (key === 'Y') {
+                    range = 'all';
+                    $('warmup').checked = true;
+                }
                 if (key.endsWith('H') && range === 'year') range = 'recent';
                 if (key === 'M' && range === 'recent') range = 'year';
                 loadSeries();
