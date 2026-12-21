@@ -86,4 +86,6 @@ REPORT.md             2026 年截至 11 月 30 日的实测行情复盘
 
 ## 验证与许可证
 
+本项目的原创代码和文档采用 [MITNC-1.0（MIT + NO CLAUDE）](LICENSE)。第三方图表库和气象数据沿用各自的使用条款。
+
 项目以 Python 单元测试和 JavaScript、Bash 语法检查验证。ZIP 交付使用 IEM 实测数据，观察截止到北京时间 2026-11-30 22:00。图表库由 TradingView 提供，采用 Apache-2.0 许可。页面保留 TradingView 链接和图表署名，ZIP 随附 LICENSE 和 NOTICE。
