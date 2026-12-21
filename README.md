@@ -1,5 +1,7 @@
 # SH.TEMP — 上海气温行情终端
 
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](LICENSE)
+
 把真实机场气温观测当作金融行情，基于 TradingView Lightweight Charts™ 5.0.9 展示。
 
 ## Ubuntu 快速启动
